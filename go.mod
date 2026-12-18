@@ -7,7 +7,7 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
-	github.com/itchyny/gojq v0.12.20
+	github.com/itchyny/gojq v0.12.21
 	github.com/openconfig/gnmic v0.50.0
 	github.com/openconfig/gnmic/pkg/api v0.1.12-0.20261123015247-38cc0a6b88e1
 	github.com/prometheus/common v0.74.0
