@@ -86,7 +86,9 @@ type prometheusProcessor struct {
 	CiscoWLCs *[]string `mapstructure:"cisco-wlcs,omitempty"             yaml:"cisco-wlcs,omitempty"             json:"cisco-wlcs,omitempty"`
 	// List of tags which must exist for AP metrics
 	ApTags *[]string `mapstructure:"ap-tags,omitempty"                yaml:"ap-tags,omitempty"                json:"ap-tags,omitempty"`
-	// List of YANG paths, if an event matches one of these then it will bypass the required tags configured in ApTags
+	// List of tags which are added to AP metrics if they exist
+	OptionalApTags *[]string `mapstructure:"optional-ap-tags,omitempty"       yaml:"optional-ap-tags,omitempty"       json:"optional-ap-tags,omitempty"`
+	// List of YANG paths, if an event matches one of these then ApTags and OptionalApTags are not applied to it
 	BypassApTags *[]string `mapstructure:"bypass-ap-tags,omitempty"         yaml:"bypass-ap-tags,omitempty"         json:"bypass-ap-tags,omitempty"`
 	// List of YANG paths, if an event matches one of these then it will be converted to a single info metric regardless of the type of the values
 	MixedInfoMetrics *[]string `mapstructure:"mixed-info-metrics,omitempty"     yaml:"mixed-info-metrics,omitempty"     json:"mixed-info-metrics,omitempty"`
@@ -163,6 +165,9 @@ func (p *prometheusProcessor) Init(cfg any, opts ...formatters.Option) error {
 
 	if p.ApTags == nil {
 		p.ApTags = &[]string{}
+	}
+	if p.OptionalApTags == nil {
+		p.OptionalApTags = &[]string{}
 	}
 	if p.BypassApTags == nil {
 		p.BypassApTags = &[]string{}
@@ -1077,6 +1082,18 @@ func (p *prometheusProcessor) Apply(events ...*formatters.EventMsg) []*formatter
 					}
 					if !valid {
 						continue
+					}
+					if t, ok := tags.(*sync.Map); ok {
+						// Apply tags configured in OptionalApTags that are
+						// stored for this AP
+						for _, tag := range *p.OptionalApTags {
+							if _, exists := e.Tags[tag]; exists {
+								continue
+							}
+							if v, exists := t.Load(tag); exists {
+								e.Tags[tag] = strings.TrimSpace(fmt.Sprintf("%s", v))
+							}
+						}
 					}
 				} else {
 					p.logger.Warn("no stored tags for ap", "event", e.Name, "tags", tagsToString(e.Tags), "ap-name", apName)
