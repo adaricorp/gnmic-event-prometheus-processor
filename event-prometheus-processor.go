@@ -102,6 +102,8 @@ type prometheusProcessor struct {
 	EnumMappings *[]confEnumMappings `mapstructure:"enum-mappings,omitempty"          yaml:"enum-mappings,omitempty"          json:"enum-mappings,omitempty"`
 	// List of configuration for converting integer values to tags
 	IntegerInfoMetrics *[]confValues `mapstructure:"integer-info-metrics,omitempty"   yaml:"integer-info-metrics,omitempty"   json:"integer-info-metrics,omitempty"`
+	// List of configuration for parsing numeric string values to numbers (RFC 7951 JSON encodes 64-bit integers and decimal64 as strings)
+	NumericStringMetrics *[]confValues `mapstructure:"numeric-string-metrics,omitempty" yaml:"numeric-string-metrics,omitempty" json:"numeric-string-metrics,omitempty"`
 	// List of configuration for keeping original value when a value is converted to an info metric
 	ValueAndInfoMetrics *[]confValues `mapstructure:"value-and-info-metrics,omitempty" yaml:"value-and-info-metrics,omitempty" json:"value-and-info-metrics,omitempty"`
 
@@ -110,11 +112,16 @@ type prometheusProcessor struct {
 
 	wlcs map[string]ciscoWLC
 
-	tagRenames          map[string]map[string]string
-	valueTags           map[string][]string
-	enumMappings        map[string]map[string]map[string]int
-	integerInfoMetrics  map[string][]string
-	valueAndInfoMetrics map[string][]string
+	tagRenames           map[string]map[string]string
+	valueTags            map[string][]string
+	enumMappings         map[string]map[string]map[string]int
+	integerInfoMetrics   map[string][]string
+	numericStringMetrics map[string][]string
+	numericStringLeaves  map[string]struct{}
+	valueAndInfoMetrics  map[string][]string
+
+	// Value paths with a logged numeric string problem, to log each path once
+	numericStringLogged *sync.Map
 
 	condition             *gojq.Code
 	targetsConfigs        map[string]*types.TargetConfig
@@ -373,6 +380,42 @@ func (p *prometheusProcessor) Init(cfg any, opts ...formatters.Option) error {
 			delete(p.integerInfoMetrics, m)
 		}
 	}
+
+	if p.NumericStringMetrics != nil {
+		// Parse numeric string metric configuration
+		numericStringMetrics := map[string][]string{}
+		for _, v := range *p.NumericStringMetrics {
+			if v.Match == nil {
+				p.logger.Error(
+					"numeric-string-metrics configuration item missing required field",
+					"field",
+					"match",
+				)
+				continue
+			}
+			if s, exists := numericStringMetrics[*v.Match]; exists {
+				s = append(s, v.Values...)
+				numericStringMetrics[*v.Match] = s
+			} else {
+				numericStringMetrics[*v.Match] = v.Values
+			}
+		}
+		p.numericStringMetrics = numericStringMetrics
+	}
+	for m, v := range p.numericStringMetrics {
+		// Strip numeric string metric yang paths
+		stripped := stripYangPathOrigin(m)
+		if m != stripped {
+			if curr, exists := p.numericStringMetrics[stripped]; exists {
+				p.numericStringMetrics[stripped] = append(curr, v...)
+			} else {
+				p.numericStringMetrics[stripped] = v
+			}
+			delete(p.numericStringMetrics, m)
+		}
+	}
+	p.numericStringLeaves = getNumericStringLeaves(p.numericStringMetrics)
+	p.numericStringLogged = &sync.Map{}
 
 	if p.ValueAndInfoMetrics != nil {
 		// Parse value and info metric configuration
@@ -674,11 +717,29 @@ func (p *prometheusProcessor) Apply(events ...*formatters.EventMsg) []*formatter
 
 			infoMetrics := []*formatters.EventMsg{}
 
-			// Convert timestamp and enum string values to integers
+			// Convert numeric, timestamp and enum string values to numbers
 			for k, v := range e.Values {
 				matched := false
 
 				if s, ok := v.(string); ok {
+					// Parse numeric strings to numbers based on NumericStringMetrics configuration
+					if n, match, err := parseNumericString(k, s, p.numericStringMetrics, p.numericStringLeaves); match {
+						if err != nil {
+							if _, logged := p.numericStringLogged.LoadOrStore(k, true); !logged {
+								p.logger.Error(
+									"error parsing numeric string",
+									"event", e.Name,
+									"tags", tagsToString(e.Tags),
+									"error", err.Error(),
+								)
+							}
+							delete(e.Values, k)
+						} else {
+							e.Values[k] = n
+						}
+						continue
+					}
+
 					// Convert timestamps to unixtime
 					if t, match, err := parseTimestamp(s); match {
 						if err != nil {
@@ -793,6 +854,9 @@ func (p *prometheusProcessor) Apply(events ...*formatters.EventMsg) []*formatter
 						switch s := v.(type) {
 						case string:
 							strVal = s
+							if isNumericString(s) {
+								p.warnNumericInfoLabel(e, dir+"/"+k)
+							}
 						default:
 							// Treat value as string if configured
 							// in IntegerInfoMetrics
@@ -1057,6 +1121,27 @@ func (p *prometheusProcessor) setupLogger() {
 	if p.Debug {
 		slogLevel.Set(slog.LevelDebug)
 	}
+}
+
+// Warn, once per value path, when a numeric string becomes an info metric
+// label. That is what happens to a 64-bit integer or decimal64 leaf missing
+// from NumericStringMetrics. Not logged when that is not configured, so an
+// existing configuration gets no new log lines.
+func (p *prometheusProcessor) warnNumericInfoLabel(event *formatters.EventMsg, valuePath string) {
+	if len(p.numericStringMetrics) == 0 {
+		return
+	}
+	if _, logged := p.numericStringLogged.LoadOrStore(valuePath, true); logged {
+		return
+	}
+
+	p.logger.Warn(
+		"numeric string converted to info metric label",
+		"event", event.Name,
+		"tags", tagsToString(event.Tags),
+		"value-path", valuePath,
+		"hint", "if this is a 64-bit integer or decimal64 leaf, add it to numeric-string-metrics",
+	)
 }
 
 // Get the CiscoWLC struct for a given event.

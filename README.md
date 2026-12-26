@@ -9,6 +9,7 @@ Main features:
   * Convert values to tags
   * Convert timestamps to unixtime
   * Convert enum string values to integers
+  * Parse numeric strings (64-bit integers and decimal64 in RFC 7951 JSON) to numbers
   * Value allow/block list
   * Create info metrics
   * Adding metadata as tags to access point data from a Cisco WLC
@@ -124,9 +125,40 @@ event-prometheus-processor:
       match: ""
       # Apply the configuration to any value in this list
       values: []
+  # List of configuration for parsing numeric string values to numbers
+  # (RFC 7951 JSON encodes 64-bit integers and decimal64 as strings, see "Numeric strings" below)
+  numeric-string-metrics:
+    - # Apply the configuration to any event that matches this YANG path
+      match: ""
+      # Apply the configuration to any value in this list
+      values: []
   value-and-info-metrics:
     - # Apply the configuration to any event that matches this YANG path
       match: ""
       # Apply the configuration to any value in this list
       values: []
 ```
+
+### Numeric strings
+
+With JSON encoding, a device sends 64-bit integers and `decimal64` values as
+strings (RFC 7951), and a string value becomes a label on an info metric.
+`numeric-string-metrics` lists the leaves to parse back to numbers. A leaf
+listed under a path also matches under that path's descendants.
+
+```yaml
+numeric-string-metrics:
+  - match: "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats"
+    values:
+      - "bytes-rx"
+      - "bytes-tx"
+```
+
+  * Values that already arrive as numbers, as with proto encoding, are not
+    changed, so one list can serve proto and JSON targets.
+  * A listed value that is not a plain decimal number is dropped and logged as
+    an error.
+  * When this is configured and a numeric string that is not listed becomes a
+    label, a warning names its path, unless `value-tags` or
+    `mixed-info-metrics` made it a label.
+  * Both messages are logged once per path.

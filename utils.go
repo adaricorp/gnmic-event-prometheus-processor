@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -416,6 +417,104 @@ func parseEnum(
 	}
 
 	return 0, false, nil
+}
+
+// Check if a string has the lexical form of a YANG integer or decimal64 value,
+// which RFC 7951 uses for the strings it encodes 64-bit integers and decimal64
+// as (RFC 7950 sections 9.2.1 and 9.3.1): an optional sign, one or more
+// decimal digits, then optionally a period and one or more decimal digits.
+func isNumericString(s string) bool {
+	if s != "" && (s[0] == '+' || s[0] == '-') {
+		s = s[1:]
+	}
+
+	digits := 0
+	for digits < len(s) && s[digits] >= '0' && s[digits] <= '9' {
+		digits++
+	}
+	if digits == 0 {
+		return false
+	}
+
+	s = s[digits:]
+	if s == "" {
+		return true
+	}
+	if s[0] != '.' || len(s) == 1 {
+		return false
+	}
+
+	for i := 1; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Get the set of leaf names listed anywhere in a numeric string metric
+// configuration.
+func getNumericStringLeaves(numericStringMetrics map[string][]string) map[string]struct{} {
+	leaves := map[string]struct{}{}
+	for _, values := range numericStringMetrics {
+		for _, v := range values {
+			leaves[v] = struct{}{}
+		}
+	}
+	return leaves
+}
+
+// Parse a numeric string value to a number if its YANG path is configured
+// in numericStringMetrics. RFC 7951 JSON encodes 64-bit integers and
+// decimal64 as strings. Returns int64 when the value fits, then uint64,
+// then float64. numericStringLeaves is the set of leaf names listed in
+// numericStringMetrics (see getNumericStringLeaves).
+func parseNumericString(
+	yangPath string,
+	value string,
+	numericStringMetrics map[string][]string,
+	numericStringLeaves map[string]struct{},
+) (any, bool, error) {
+	// Every string value comes through here, so return before building the
+	// YANG path matchers unless the leaf name is listed somewhere. This
+	// covers both no configuration at all and string leaves that are not
+	// listed under any path
+	trimmed := strings.TrimSuffix(yangPath, "/")
+	if _, listed := numericStringLeaves[trimmed[strings.LastIndexByte(trimmed, '/')+1:]]; !listed {
+		return nil, false, nil
+	}
+
+	yangPath = stripYangPathOrigin(yangPath)
+	dir := filepath.Dir(yangPath)
+	base := filepath.Base(yangPath)
+
+	for _, matcher := range getYangPathMatchers(dir) {
+		if values, exists := numericStringMetrics[matcher]; exists && slices.Contains(values, base) {
+			// strconv also accepts forms YANG does not, such as NaN, Inf,
+			// hex floats, exponents and underscores, so check the lexical
+			// form first
+			if isNumericString(value) {
+				if i, err := strconv.ParseInt(value, 10, 64); err == nil {
+					return i, true, nil
+				}
+				if u, err := strconv.ParseUint(strings.TrimPrefix(value, "+"), 10, 64); err == nil {
+					return u, true, nil
+				}
+				if f, err := strconv.ParseFloat(value, 64); err == nil {
+					return f, true, nil
+				}
+			}
+			return nil, true, fmt.Errorf(
+				"value %s for %s: %w",
+				value,
+				yangPath,
+				ErrInvalidNumericValue,
+			)
+		}
+	}
+
+	return nil, false, nil
 }
 
 // Convert a set of tags to a string.
