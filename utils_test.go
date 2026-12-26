@@ -2173,6 +2173,165 @@ func TestParseEnum(t *testing.T) {
 	}
 }
 
+func TestParseNumericString(t *testing.T) {
+	t.Parallel()
+
+	cfg := map[string][]string{
+		"access-point-oper-data/capwap-pkts":                       {"cntrl-pkts", "data-keep-alive-pkts"},
+		"client-oper-data":                                         {"bytes-rx"},
+		"geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center": {"latitude"},
+	}
+
+	tests := []struct {
+		name  string
+		path  string
+		value string
+		v     any
+		match bool
+		err   error
+	}{
+		{"int64", "rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/capwap-pkts/cntrl-pkts", "12345", int64(12345), true, nil},
+		{"negative", "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/capwap-pkts/cntrl-pkts", "-7", int64(-7), true, nil},
+		{"uint64 above int64", "access-point-oper-data/capwap-pkts/data-keep-alive-pkts", "18446744073709551615", uint64(18446744073709551615), true, nil},
+		{"plus sign", "access-point-oper-data/capwap-pkts/cntrl-pkts", "+5", int64(5), true, nil},
+		{"plus sign uint64", "access-point-oper-data/capwap-pkts/cntrl-pkts", "+18446744073709551615", uint64(18446744073709551615), true, nil},
+		{"leading zeros", "access-point-oper-data/capwap-pkts/cntrl-pkts", "007", int64(7), true, nil},
+		{"decimal64", "geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude", "37.411990", float64(37.41199), true, nil},
+		{"negative decimal64", "geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude", "-0.5", float64(-0.5), true, nil},
+		{"parent path match", "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/bytes-rx", "42", int64(42), true, nil},
+		{"invalid", "access-point-oper-data/capwap-pkts/cntrl-pkts", "abc", nil, true, ErrInvalidNumericValue},
+		{"empty", "access-point-oper-data/capwap-pkts/cntrl-pkts", "", nil, true, ErrInvalidNumericValue},
+		{"NaN", "access-point-oper-data/capwap-pkts/cntrl-pkts", "NaN", nil, true, ErrInvalidNumericValue},
+		{"Inf", "access-point-oper-data/capwap-pkts/cntrl-pkts", "Inf", nil, true, ErrInvalidNumericValue},
+		{"negative Infinity", "geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude", "-Infinity", nil, true, ErrInvalidNumericValue},
+		{"hex float", "geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude", "0x1p-2", nil, true, ErrInvalidNumericValue},
+		{"hex integer", "access-point-oper-data/capwap-pkts/cntrl-pkts", "0x10", nil, true, ErrInvalidNumericValue},
+		{"underscores", "access-point-oper-data/capwap-pkts/cntrl-pkts", "1_000", nil, true, ErrInvalidNumericValue},
+		{"exponent", "geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude", "1e5", nil, true, ErrInvalidNumericValue},
+		{"no fraction digits", "geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude", "1.", nil, true, ErrInvalidNumericValue},
+		{"no integer digits", "geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude", ".5", nil, true, ErrInvalidNumericValue},
+		{"whitespace", "access-point-oper-data/capwap-pkts/cntrl-pkts", " 1", nil, true, ErrInvalidNumericValue},
+		{"leaf not listed", "access-point-oper-data/capwap-pkts/ap-name", "1234", nil, false, nil},
+		{"path not listed", "access-point-oper-data/oper-data/cntrl-pkts", "1234", nil, false, nil},
+	}
+	leaves := getNumericStringLeaves(cfg)
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			v, match, err := parseNumericString(test.path, test.value, cfg, leaves)
+			if test.err != nil {
+				assert.ErrorIs(t, err, test.err)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, test.match, match)
+			assert.Equal(t, test.v, v)
+		})
+	}
+}
+
+func TestIsNumericString(t *testing.T) {
+	t.Parallel()
+
+	valid := []string{
+		"0",
+		"-0",
+		"7",
+		"+7",
+		"-7",
+		"007",
+		"12345",
+		"9223372036854775807",
+		"18446744073709551615",
+		"1.25",
+		"+1.25",
+		"-121.93233",
+		"37.411990",
+		"0.0",
+	}
+	invalid := []string{
+		"",
+		"+",
+		"-",
+		".",
+		"+.",
+		"1.",
+		".5",
+		"-.5",
+		"1.2.3",
+		"--1",
+		"+-1",
+		"NaN",
+		"nan",
+		"Inf",
+		"+Inf",
+		"-Infinity",
+		"0x10",
+		"0x1p-2",
+		"0b101",
+		"0o17",
+		"1_000",
+		"1e5",
+		"1E5",
+		"1.5e-3",
+		" 1",
+		"1 ",
+		"1,000",
+		"abc",
+		"12a",
+		"\u0661\u0662",
+	}
+
+	for _, s := range valid {
+		assert.True(t, isNumericString(s), "%q should be numeric", s)
+	}
+	for _, s := range invalid {
+		assert.False(t, isNumericString(s), "%q should not be numeric", s)
+	}
+}
+
+// parseNumericString runs for every string value in every event, so it must
+// return before building the YANG path matchers unless the leaf name is
+// listed in numeric-string-metrics. That covers a processor with no
+// configuration and string leaves that are not listed. Building the matchers
+// allocates, so zero allocations means they were skipped.
+func TestParseNumericStringSkipsMatchers(t *testing.T) {
+	// Not parallel: AllocsPerRun counts allocations across the whole process.
+	path := "rfc7951:/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/bytes-rx"
+
+	tests := []struct {
+		name   string
+		cfg    map[string][]string
+		allocs bool
+	}{
+		{"nil config", nil, false},
+		{"empty config", map[string][]string{}, false},
+		{"leaf not listed", map[string][]string{"client-oper-data/traffic-stats": {"pkts-rx"}}, false},
+		// A listed leaf builds the matchers, which shows a zero above is not
+		// just the measurement missing them
+		{"leaf listed", map[string][]string{"client-oper-data/traffic-stats": {"bytes-rx"}}, true},
+	}
+
+	for _, test := range tests {
+		leaves := getNumericStringLeaves(test.cfg)
+		allocs := testing.AllocsPerRun(100, func() {
+			_, _, _ = parseNumericString(path, "12345", test.cfg, leaves)
+		})
+		if test.allocs {
+			assert.Positive(t, allocs, test.name)
+		} else {
+			assert.Zero(t, allocs, test.name)
+
+			v, match, err := parseNumericString(path, "12345", test.cfg, leaves)
+			assert.Nil(t, v, test.name)
+			assert.False(t, match, test.name)
+			assert.NoError(t, err, test.name)
+		}
+	}
+}
+
 func TestTagsToString(t *testing.T) {
 	t.Parallel()
 

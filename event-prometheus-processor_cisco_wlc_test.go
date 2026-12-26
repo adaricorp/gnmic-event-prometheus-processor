@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-jose/go-jose/v4/testutils/require"
@@ -4057,6 +4060,238 @@ func TestIntegerInfoMetrics(t *testing.T) {
 	}
 }
 
+func TestNumericStringMetrics(t *testing.T) {
+	t.Parallel()
+
+	type testCase struct {
+		name                 string
+		numericstringmetrics map[string][]string
+		calls                []testCall
+	}
+
+	testCases := []testCase{
+		{
+			name: "64-bit counter",
+			numericstringmetrics: map[string][]string{
+				"Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats": {
+					"bytes-rx",
+				},
+			},
+			calls: []testCall{
+				{
+					name: "int64 string",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":                       "wlc.example.org",
+								"subscription-name":            "ap",
+								"traffic-stats_ms-mac-address": "02:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/bytes-rx": "123456789",
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"client-mac":        "02:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"cisco/client-oper-data/traffic-stats/bytes-rx": int64(123456789),
+							},
+						},
+					},
+				},
+				{
+					name: "uint64 string",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":                       "wlc.example.org",
+								"subscription-name":            "ap",
+								"traffic-stats_ms-mac-address": "02:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/bytes-rx": "18446744073709551615",
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"client-mac":        "02:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"cisco/client-oper-data/traffic-stats/bytes-rx": uint64(18446744073709551615),
+							},
+						},
+					},
+				},
+				{
+					name: "number unchanged",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":                       "wlc.example.org",
+								"subscription-name":            "ap",
+								"traffic-stats_ms-mac-address": "02:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/bytes-rx": uint64(123456789),
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"client-mac":        "02:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"cisco/client-oper-data/traffic-stats/bytes-rx": uint64(123456789),
+							},
+						},
+					},
+				},
+				{
+					name: "invalid string dropped",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":                       "wlc.example.org",
+								"subscription-name":            "ap",
+								"traffic-stats_ms-mac-address": "02:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/bytes-rx": "abc",
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{},
+				},
+			},
+		},
+		{
+			name: "decimal64",
+			numericstringmetrics: map[string][]string{
+				"Cisco-IOS-XE-wireless-geolocation-oper:geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center": {
+					"latitude",
+					"longitude",
+				},
+			},
+			calls: []testCall{
+				{
+					name: "decimal64 strings in a mixed info metric",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-geolocation-oper:geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/longitude": "-121.932330",
+							},
+						},
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-geolocation-oper:geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude": "37.411990",
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-geolocation-oper:geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"latitude":          "37.41199",
+								"longitude":         "-121.93233",
+							},
+							Values: map[string]any{
+								"cisco/geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/info": 1,
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	c := prometheusProcessor{
+		Debug:               true,
+		MetricPrefix:        "cisco",
+		CiscoWLCs:           &[]string{"wlc.example.org"},
+		ApTags:              apTags,
+		BypassApTags:        bypassApTags,
+		tagRenames:          tagRenames,
+		valueTags:           valueTags,
+		enumMappings:        enumMappings,
+		integerInfoMetrics:  integerInfoMetrics,
+		valueAndInfoMetrics: valueAndInfoMetrics,
+		MixedInfoMetrics:    mixedInfoMetrics,
+		ValueBlocklist:      valueBlocklist,
+	}
+	c.WithTargets(map[string]*types.TargetConfig{
+		"wlc.example.org": {
+			Name:    "wlc.example.org",
+			Address: "wlc.example.org:50052",
+		},
+	})
+
+	for _, test := range testCases {
+		t.Run(test.name, func(t *testing.T) {
+			for _, call := range test.calls {
+				c.numericStringMetrics = test.numericstringmetrics
+				err := c.Init(map[string]any{})
+				require.NoError(t, err)
+
+				actual := c.Apply(call.input...)
+				assert.ElementsMatch(t, call.expected, actual, call.name)
+
+				for k, v := range test.numericstringmetrics {
+					for _, x := range allYangPathCombinations(k, true) {
+						c.numericStringMetrics = map[string][]string{x: v}
+						err := c.Init(map[string]any{})
+						require.NoError(t, err)
+
+						actual := c.Apply(call.input...)
+						assert.ElementsMatch(t, call.expected, actual, call.name+" "+x)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestValueAndInfoMetrics(t *testing.T) {
 	t.Parallel()
 
@@ -5101,4 +5336,194 @@ func TestApTags(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Send a processor's logs to a buffer so a test can check them. Init sets up
+// a logger that writes to stderr, so call this after Init.
+func captureLogs(p *prometheusProcessor) *bytes.Buffer {
+	buf := &bytes.Buffer{}
+	p.logger = slog.New(slog.NewTextHandler(buf, nil))
+	return buf
+}
+
+func TestNumericInfoLabelWarning(t *testing.T) {
+	t.Parallel()
+
+	const warning = "numeric string converted to info metric label"
+
+	trafficStats := func(leaf string, value any) *formatters.EventMsg {
+		return &formatters.EventMsg{
+			Name:      "ap",
+			Timestamp: 1757474904984599000,
+			Tags: map[string]string{
+				"source":                       "wlc.example.org",
+				"subscription-name":            "ap",
+				"traffic-stats_ms-mac-address": "02:00:00:00:00:01",
+			},
+			Values: map[string]any{
+				"rfc7951:/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/" + leaf: value,
+			},
+		}
+	}
+
+	c := prometheusProcessor{
+		Debug:               true,
+		MetricPrefix:        "cisco",
+		CiscoWLCs:           &[]string{"wlc.example.org"},
+		ApTags:              apTags,
+		BypassApTags:        bypassApTags,
+		tagRenames:          tagRenames,
+		valueTags:           valueTags,
+		enumMappings:        enumMappings,
+		integerInfoMetrics:  integerInfoMetrics,
+		valueAndInfoMetrics: valueAndInfoMetrics,
+		MixedInfoMetrics:    mixedInfoMetrics,
+		ValueBlocklist:      valueBlocklist,
+		numericStringMetrics: map[string][]string{
+			"Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats": {
+				"bytes-rx",
+			},
+		},
+	}
+	c.WithTargets(map[string]*types.TargetConfig{
+		"wlc.example.org": {
+			Name:    "wlc.example.org",
+			Address: "wlc.example.org:50052",
+		},
+	})
+	err := c.Init(map[string]any{})
+	require.NoError(t, err)
+	logs := captureLogs(&c)
+
+	// A 64-bit counter missing from numeric-string-metrics still becomes an
+	// info metric label, as before, but now with a warning
+	actual := c.Apply(trafficStats("tx-retries", "42"))
+	assert.ElementsMatch(t, []*formatters.EventMsg{
+		{
+			Name:      "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats",
+			Timestamp: 1757474904984599000,
+			Tags: map[string]string{
+				"source":            "wlc.example.org",
+				"subscription-name": "ap",
+				"client-mac":        "02:00:00:00:00:01",
+				"tx-retries":        "42",
+			},
+			Values: map[string]any{
+				"cisco/client-oper-data/traffic-stats/tx-retries/info": 1,
+			},
+		},
+	}, actual)
+	assert.Equal(t, 1, strings.Count(logs.String(), warning))
+	assert.Contains(
+		t,
+		logs.String(),
+		"value-path=Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/tx-retries",
+	)
+	assert.NotContains(t, logs.String(), "=42")
+
+	steps := []struct {
+		name     string
+		input    *formatters.EventMsg
+		warnings int
+	}{
+		{"same leaf again", trafficStats("tx-retries", "43"), 1},
+		{"another unlisted leaf", trafficStats("tx-total-drops", "7"), 2},
+		{"listed leaf", trafficStats("bytes-rx", "123"), 2},
+		{"non-numeric string", trafficStats("tx-excessive-retries", "n/a"), 2},
+		{"number", trafficStats("rts-retries", uint64(8)), 2},
+		{"mixed info metric", &formatters.EventMsg{
+			Name:      "ap",
+			Timestamp: 1757474904984599000,
+			Tags: map[string]string{
+				"source":            "wlc.example.org",
+				"subscription-name": "ap",
+			},
+			Values: map[string]any{
+				"rfc7951:/Cisco-IOS-XE-wireless-geolocation-oper:geolocation-oper-data/ap-geo-loc-data/loc/ellipse/center/latitude": "37.41199",
+			},
+		}, 2},
+	}
+
+	for _, step := range steps {
+		c.Apply(step.input)
+		assert.Equal(t, step.warnings, strings.Count(logs.String(), warning), step.name)
+	}
+
+	// A listed leaf that does not parse is also logged once
+	for range 3 {
+		assert.Empty(t, c.Apply(trafficStats("bytes-rx", "n/a")))
+	}
+	assert.Equal(t, 1, strings.Count(logs.String(), "error parsing numeric string"))
+
+	// Without numeric-string-metrics there is no warning
+	c.numericStringMetrics = nil
+	require.NoError(t, c.Init(map[string]any{}))
+	logs = captureLogs(&c)
+	c.Apply(trafficStats("tx-retries", "42"))
+	assert.Empty(t, logs.String())
+}
+
+// One JSON update carries every leaf of a container in one event, with 64-bit
+// integers as strings and the rest as float64, and list entries are indexed.
+func TestNumericStringMetricsJSON(t *testing.T) {
+	t.Parallel()
+
+	c := prometheusProcessor{}
+	c.WithTargets(map[string]*types.TargetConfig{
+		"wlc.example.org": {Name: "wlc.example.org", Address: "wlc.example.org:50052"},
+	})
+	err := c.Init(map[string]any{
+		"metric-prefix": "cisco",
+		"cisco-wlcs":    []string{"wlc.example.org"},
+		"numeric-string-metrics": []map[string]any{
+			{
+				"match":  "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats",
+				"values": []string{"bytes-rx"},
+			},
+			{
+				"match":  "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats",
+				"values": []string{"pkts-rx"},
+			},
+			{
+				"match":  "Cisco-IOS-XE-wireless-sisf-global-oper:sisf-global-oper-data/sisf-dhcpv4-statistics",
+				"values": []string{"ack-count"},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	actual := c.Apply(
+		&formatters.EventMsg{
+			Name:      "ap",
+			Timestamp: 1757474904984599000,
+			Tags: map[string]string{
+				"source":                       "wlc.example.org",
+				"traffic-stats_ms-mac-address": "02:00:00:00:00:01",
+			},
+			Values: map[string]any{
+				"/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/bytes-rx":         "123456789",
+				"/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/pkts-rx":          "1234",
+				"/Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats/most-recent-rssi": float64(-52),
+			},
+		},
+		&formatters.EventMsg{
+			Name:      "ap",
+			Timestamp: 1757474904984599000,
+			Tags:      map[string]string{"source": "wlc.example.org"},
+			Values: map[string]any{
+				"/Cisco-IOS-XE-wireless-sisf-global-oper:sisf-global-oper-data/sisf-dhcpv4-statistics.0/ack-count": "42",
+			},
+		},
+	)
+
+	values := map[string]any{}
+	for _, e := range actual {
+		maps.Copy(values, e.Values)
+	}
+	assert.Equal(t, map[string]any{
+		"cisco/client-oper-data/traffic-stats/bytes-rx":                int64(123456789),
+		"cisco/client-oper-data/traffic-stats/pkts-rx":                 int64(1234),
+		"cisco/client-oper-data/traffic-stats/most-recent-rssi":        float64(-52),
+		"cisco/sisf-global-oper-data/sisf-dhcpv4-statistics/ack-count": int64(42),
+	}, values)
 }
