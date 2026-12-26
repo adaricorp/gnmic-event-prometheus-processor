@@ -5106,10 +5106,11 @@ func TestApTags(t *testing.T) {
 	t.Parallel()
 
 	type testCase struct {
-		name         string
-		aptags       []string
-		bypassaptags []string
-		calls        []testCall
+		name           string
+		aptags         []string
+		optionalaptags []string
+		bypassaptags   []string
+		calls          []testCall
 	}
 
 	testCases := []testCase{
@@ -5198,6 +5199,177 @@ func TestApTags(t *testing.T) {
 								"subscription-name": "ap",
 								"ap-name":           "ap01",
 								"ap-mac":            "01:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"cisco/access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name:           "optional aptags not stored",
+			aptags:         []string{"ap-mac", "ap-name"},
+			optionalaptags: []string{"site-tag", "location-name"},
+			bypassaptags:   []string{},
+			calls: []testCall{
+				{
+					name: "access-point-oper-data/ap-name-mac-map",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":                   "wlc.example.org",
+								"subscription-name":        "ap",
+								"ap-name-mac-map_wtp-name": "ap01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/ap-name-mac-map/wtp-mac": "01:00:00:00:00:01",
+							},
+						},
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":                   "wlc.example.org",
+								"subscription-name":        "ap",
+								"ap-name-mac-map_wtp-name": "ap01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/ap-name-mac-map/eth-mac": "00:00:00:00:00:01",
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{},
+				},
+				{
+					name: "metric accepted",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"oper-data_wtp-mac": "01:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/oper-data/ap-sys-stats",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"ap-name":           "ap01",
+								"ap-mac":            "01:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"cisco/access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name:           "optional aptags partly stored",
+			aptags:         []string{"ap-mac", "ap-name"},
+			optionalaptags: []string{"location-name", "site-tag"},
+			bypassaptags:   []string{},
+			calls: []testCall{
+				{
+					name: "access-point-oper-data/ap-name-mac-map",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":                   "wlc.example.org",
+								"subscription-name":        "ap",
+								"ap-name-mac-map_wtp-name": "ap01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/ap-name-mac-map/wtp-mac": "01:00:00:00:00:01",
+							},
+						},
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":                   "wlc.example.org",
+								"subscription-name":        "ap",
+								"ap-name-mac-map_wtp-name": "ap01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/ap-name-mac-map/eth-mac": "00:00:00:00:00:01",
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{},
+				},
+				{
+					name: "ap-cfg-data/ap-tags/ap-tag/site-tag",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"ap-tag_ap-mac":     "00:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-ap-cfg:ap-cfg-data/ap-tags/ap-tag/ap-mac": "00:00:00:00:00:01",
+							},
+						},
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"ap-tag_ap-mac":     "00:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-ap-cfg:ap-cfg-data/ap-tags/ap-tag/site-tag": "Site1",
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{},
+				},
+				{
+					name: "metric accepted",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"oper-data_wtp-mac": "01:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/oper-data/ap-sys-stats",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"ap-name":           "ap01",
+								"ap-mac":            "01:00:00:00:00:01",
+								"site-tag":          "Site1",
 							},
 							Values: map[string]any{
 								"cisco/access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
@@ -5311,6 +5483,7 @@ func TestApTags(t *testing.T) {
 	for _, test := range testCases {
 		t.Run(test.name, func(t *testing.T) {
 			c.ApTags = &test.aptags
+			c.OptionalApTags = &test.optionalaptags
 			c.BypassApTags = &test.bypassaptags
 			err := c.Init(map[string]any{})
 			require.NoError(t, err)
@@ -5344,6 +5517,260 @@ func captureLogs(p *prometheusProcessor) *bytes.Buffer {
 	buf := &bytes.Buffer{}
 	p.logger = slog.New(slog.NewTextHandler(buf, nil))
 	return buf
+}
+
+func TestOptionalApTags(t *testing.T) {
+	t.Parallel()
+
+	type testCase struct {
+		name           string
+		aptags         []string
+		optionalaptags []string
+		bypassaptags   []string
+		calls          []testCall
+	}
+
+	// Store ap01 with its MACs, then store a site-tag for it. These are two
+	// calls because the site-tag is looked up by the eth-mac stored by the
+	// first one.
+	storeApName := testCall{
+		name: "access-point-oper-data/ap-name-mac-map",
+		input: []*formatters.EventMsg{
+			{
+				Name:      "ap",
+				Timestamp: 1757474904984599000,
+				Tags: map[string]string{
+					"source":                   "wlc.example.org",
+					"subscription-name":        "ap",
+					"ap-name-mac-map_wtp-name": "ap01",
+				},
+				Values: map[string]any{
+					"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/ap-name-mac-map/wtp-mac": "01:00:00:00:00:01",
+				},
+			},
+			{
+				Name:      "ap",
+				Timestamp: 1757474904984599000,
+				Tags: map[string]string{
+					"source":                   "wlc.example.org",
+					"subscription-name":        "ap",
+					"ap-name-mac-map_wtp-name": "ap01",
+				},
+				Values: map[string]any{
+					"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/ap-name-mac-map/eth-mac": "00:00:00:00:00:01",
+				},
+			},
+		},
+		expected: []*formatters.EventMsg{},
+	}
+	storeSiteTag := testCall{
+		name: "ap-cfg-data/ap-tags/ap-tag/site-tag",
+		input: []*formatters.EventMsg{
+			{
+				Name:      "ap",
+				Timestamp: 1757474904984599000,
+				Tags: map[string]string{
+					"source":            "wlc.example.org",
+					"subscription-name": "ap",
+					"ap-tag_ap-mac":     "00:00:00:00:00:01",
+				},
+				Values: map[string]any{
+					"rfc7951:/Cisco-IOS-XE-wireless-ap-cfg:ap-cfg-data/ap-tags/ap-tag/site-tag": "Site1 ",
+				},
+			},
+		},
+		expected: []*formatters.EventMsg{},
+	}
+	// ap-join-stats carries ap-name itself, so it reaches the ap tag step
+	// without a MAC lookup
+	apJoinStatsInput := []*formatters.EventMsg{
+		{
+			Name:      "ap",
+			Timestamp: 1764291790855619000,
+			Tags: map[string]string{
+				"source":                "wlc.example.org",
+				"subscription-name":     "ap",
+				"ap-join-stats_wtp-mac": "01:00:00:00:00:01",
+			},
+			Values: map[string]any{
+				"rfc7951:/Cisco-IOS-XE-wireless-ap-global-oper:ap-global-oper-data/ap-join-stats/ap-join-info/ap-name": "ap01",
+			},
+		},
+		{
+			Name:      "ap",
+			Timestamp: 1764291790855619000,
+			Tags: map[string]string{
+				"source":                "wlc.example.org",
+				"subscription-name":     "ap",
+				"ap-join-stats_wtp-mac": "01:00:00:00:00:01",
+			},
+			Values: map[string]any{
+				"rfc7951:/Cisco-IOS-XE-wireless-ap-global-oper:ap-global-oper-data/ap-join-stats/ap-join-info/is-joined": true,
+			},
+		},
+	}
+
+	testCases := []testCase{
+		{
+			name:           "existing tag not overwritten",
+			aptags:         []string{"ap-mac", "ap-name"},
+			optionalaptags: []string{"site-tag", "location-name"},
+			bypassaptags:   []string{},
+			calls: []testCall{
+				storeApName,
+				storeSiteTag,
+				{
+					name: "event already has a site-tag",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":             "wlc.example.org",
+								"subscription-name":  "ap",
+								"oper-data_wtp-mac":  "01:00:00:00:00:01",
+								"oper-data_site-tag": "Site2",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/oper-data/ap-sys-stats",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"ap-name":           "ap01",
+								"ap-mac":            "01:00:00:00:00:01",
+								"site-tag":          "Site2",
+							},
+							Values: map[string]any{
+								"cisco/access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name:           "not applied on bypass path",
+			aptags:         []string{},
+			optionalaptags: []string{"ap-mac", "site-tag", "location-name"},
+			bypassaptags: []string{
+				"Cisco-IOS-XE-wireless-ap-global-oper:ap-global-oper-data/ap-join-stats",
+			},
+			calls: []testCall{
+				storeApName,
+				storeSiteTag,
+				{
+					name: "stored site-tag applied off the bypass path",
+					input: []*formatters.EventMsg{
+						{
+							Name:      "ap",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"oper-data_wtp-mac": "01:00:00:00:00:01",
+							},
+							Values: map[string]any{
+								"rfc7951:/Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
+							},
+						},
+					},
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/oper-data/ap-sys-stats",
+							Timestamp: 1757474904984599000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"ap-name":           "ap01",
+								"ap-mac":            "01:00:00:00:00:01",
+								"site-tag":          "Site1",
+							},
+							Values: map[string]any{
+								"cisco/access-point-oper-data/oper-data/ap-sys-stats/cpu-usage": 6,
+							},
+						},
+					},
+				},
+				{
+					name:  "stored site-tag not applied on the bypass path",
+					input: apJoinStatsInput,
+					expected: []*formatters.EventMsg{
+						{
+							Name:      "Cisco-IOS-XE-wireless-ap-global-oper:ap-global-oper-data/ap-join-stats/ap-join-info",
+							Timestamp: 1764291790855619000,
+							Tags: map[string]string{
+								"source":            "wlc.example.org",
+								"subscription-name": "ap",
+								"ap-mac":            "01:00:00:00:00:01",
+								"ap-name":           "ap01",
+							},
+							Values: map[string]any{
+								"cisco/ap-global-oper-data/ap-join-stats/ap-join-info/is-joined": true,
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name:           "no stored entry for ap",
+			aptags:         []string{},
+			optionalaptags: []string{"site-tag", "location-name"},
+			bypassaptags:   []string{},
+			calls: []testCall{
+				{
+					// Nothing is stored for ap01, so the event is dropped
+					// even though no ap tag is required
+					name:     "event dropped",
+					input:    apJoinStatsInput,
+					expected: []*formatters.EventMsg{},
+				},
+			},
+		},
+	}
+
+	c := prometheusProcessor{
+		Debug:               true,
+		MetricPrefix:        "cisco",
+		CiscoWLCs:           &[]string{"wlc.example.org"},
+		ApTags:              apTags,
+		BypassApTags:        bypassApTags,
+		tagRenames:          tagRenames,
+		valueTags:           valueTags,
+		enumMappings:        enumMappings,
+		integerInfoMetrics:  integerInfoMetrics,
+		valueAndInfoMetrics: valueAndInfoMetrics,
+		MixedInfoMetrics:    mixedInfoMetrics,
+		ValueBlocklist:      valueBlocklist,
+	}
+	c.WithTargets(map[string]*types.TargetConfig{
+		"wlc.example.org": {
+			Name:    "wlc.example.org",
+			Address: "wlc.example.org:50052",
+		},
+	})
+
+	for _, test := range testCases {
+		t.Run(test.name, func(t *testing.T) {
+			c.ApTags = &test.aptags
+			c.OptionalApTags = nil
+			c.BypassApTags = &test.bypassaptags
+			err := c.Init(map[string]any{"optional-ap-tags": test.optionalaptags})
+			require.NoError(t, err)
+
+			for _, call := range test.calls {
+				actual := c.Apply(call.input...)
+				assert.ElementsMatch(t, call.expected, actual, call.name)
+			}
+		})
+	}
 }
 
 func TestNumericInfoLabelWarning(t *testing.T) {

@@ -82,7 +82,9 @@ event-prometheus-processor:
   cisco-wlcs: []
   # List of tags which must exist for AP metrics
   ap-tags: []
-  # List of YANG paths, if an event matches one of these then it will bypass the required tags configured in ApTags
+  # List of tags which are added to AP metrics if they exist (see "AP tags" below)
+  optional-ap-tags: []
+  # List of YANG paths, if an event matches one of these then ap-tags and optional-ap-tags are not applied to it
   bypass-ap-tags: []
   # List of YANG paths, if an event matches one of these then it will be converted to a single info metric regardless of the type of the values
   mixed-info-metrics: []
@@ -162,3 +164,30 @@ numeric-string-metrics:
     label, a warning names its path, unless `value-tags` or
     `mixed-info-metrics` made it a label.
   * Both messages are logged once per path.
+
+### AP tags
+
+For a Cisco WLC, the plugin stores tags for each AP from these paths. The first
+must be subscribed to, the others only if you want their tag:
+
+  * `ap-mac` and `eth-mac` from `access-point-oper-data/ap-name-mac-map`
+  * `site-tag` from `ap-cfg-data/ap-tags`, for APs with a static tag entry
+  * `location-name` from `ap-cfg-data/location-entries`
+
+`ap-tags` and `optional-ap-tags` choose which of them to add to AP events.
+
+```yaml
+ap-tags:
+  - "ap-mac"
+optional-ap-tags:
+  - "site-tag"
+  - "location-name"
+```
+
+  * An event is dropped if a tag in `ap-tags` is neither on it nor stored for
+    its AP.
+  * A tag in `optional-ap-tags` is added if it is stored, and the event is kept
+    either way.
+  * An event for an AP with no stored tags is dropped, even if both lists are
+    empty.
+  * None of this applies to paths in `bypass-ap-tags`.
